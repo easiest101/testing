@@ -1,0 +1,80 @@
+version: "1.0"
+
+settings:
+  base_url: "http://localhost:3000"
+  headless: true
+  timeout: 30000
+  screenshot_on_fail: true
+  viewport:
+    width: 1920
+    height: 1080
+
+stages:
+  login:
+    description: "User login flow"
+    steps:
+      - action: navigate
+        url: "/login"
+      
+      - action: input
+        selector: "[abc-ref='field-username']"
+        value: "admin"
+      
+      - action: input
+        selector: "[abc-ref='field-password']"
+        value: "admin123"
+      
+      - action: click
+        selector: "[abc-ref='btn-submit-login']"
+        wait_after: 1000
+      
+      - action: assert_url
+        path: "/dashboard"
+
+  add_entity:
+    description: "Add a new entity"
+    steps:
+      - action: navigate
+        url: "/entities"
+      
+      - action: click
+        selector: "[abc-ref='btn-add-do-something']"
+        wait_after: 500
+      
+      - action: input
+        selector: "[abc-ref='field-item-name']"
+        value: "chicken"
+      
+      - action: click
+        selector: "[abc-ref='btn-save-entity']"
+        wait_after: 1000
+      
+      - action: assert_visible
+        selector: "[abc-ref^='entity-']"
+
+  verify_entity:
+    description: "Verify the entity was created"
+    steps:
+      - action: wait_selector
+        selector: "[abc-ref^='entity-']"
+        timeout: 5000
+      
+      - action: assert_visible
+        selector: ".entity-card"
+
+  do_something_strange:
+    description: "Demo stage - will be ignored"
+    ignore: true
+    steps:
+      - action: wait_selector
+        selector: "[abc-ref^='entity-']"
+        timeout: 5000
+      
+      - action: assert_visible
+        selector: ".entity-card"
+
+execution:
+  run_stages:
+    - login
+    - add_entity
+    - verify_entity

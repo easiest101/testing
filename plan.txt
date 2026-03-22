@@ -1,0 +1,496 @@
+# Rod YAML Test Framework - Implementation Plan
+
+## Overview
+A comprehensive browser automation test suite using Go's Rod library with YAML-based test definitions.
+
+---
+
+## 1. YAML Test Configuration Format
+
+### Recommended Structure
+
+```yaml
+# test-config.yaml
+version: "1.0"
+
+# Global settings
+settings:
+  base_url: "http://localhost:3000"
+  headless: true          # Run browser in headless mode
+  timeout: 30000         # Default timeout in milliseconds
+  slow_mo: 100           # Slow down operations (ms) for debugging
+  screenshot_on_fail: true
+  video_on_fail: false
+  viewport:
+    width: 1920
+    height: 1080
+
+# Define available stages (named groups of actions)
+stages:
+  # Stage 1: Login (can be referenced by name)
+  login:
+    description: "User login flow"
+    steps:
+      - action: navigate
+        url: "/login"
+      
+      - action: click
+        selector: "[abc-ref='btn-login']"
+        wait: 500  # delay after click
+      
+      - action: input
+        selector: "[abc-ref='field-username']"
+        value: "admin"
+      
+      - action: input
+        selector: "[abc-ref='field-password']"
+        value: "secret123"
+      
+      - action: click
+        selector: "[abc-ref='btn-submit-login']"
+        wait: 1000
+
+  # Stage 2: Add entity
+  add_entity:
+    description: "Add a new entity"
+    steps:
+      - action: navigate
+        url: "/entities"
+      
+      - action: click
+        selector: "[abc-ref='btn-add-do-something']"
+        wait: 500
+      
+      - action: input
+        selector: "[abc-ref='field-item-name']"
+        value: "chicken"
+      
+      - action: click
+        selector: "[abc-ref='btn-save-entity']"
+        wait: 1000
+
+  # Stage 3: Verify entity exists
+  verify_entity:
+    description: "Verify the entity was created"
+    steps:
+      - action: wait_selector
+        selector: "[abc-ref^='entity-']"
+        timeout: 5000
+      
+      - action: assert_visible
+        selector: ".entity-card"
+
+  # Stage 4: do something strange
+  verify_entity:
+    description: "just for demo purposes"
+    ignore: true # if set, then ignore the stage
+    steps:
+      - action: wait_selector
+        selector: "[abc-ref^='entity-']"
+        timeout: 5000
+      
+      - action: assert_visible
+        selector: ".entity-card"        
+
+# Test execution configuration
+execution:
+  # Stages to run (in order) - can be a subset or all
+  run_stages:
+    - login
+    - add_entity
+    - verify_entity
+  
+  # Or use "all" to run all defined stages
+  # run_stages: all
+
+  # Environment variables (optional)
+  env:
+    TEST_ENV: "staging"
+    API_KEY: "abc123"
+```
+
+### Alternative: Multiple Test Files
+
+For flexibility in running different test suites:
+
+```
+tests/
+├── login.yaml          # Login-only tests
+├── entity_crud.yaml    # Entity management tests
+├── admin.yaml          # Admin panel tests
+└── smoke.yaml          # Quick smoke test (subset)
+```
+
+Each file would have the same structure but define different stages.
+
+---
+
+## 2. YAML Field Reference
+
+### Action Types
+
+| Action | Description | Parameters |
+|--------|-------------|------------|
+| `navigate` | Go to URL | `url` (relative or absolute) |
+| `click` | Click element | `selector`, `wait` (delay after) |
+| `input` / `type` | Input text | `selector`, `value`, `clear_first` |
+| `select` | Dropdown selection | `selector`, `value` (or `index`) |
+| `check` | Check checkbox | `selector` |
+| `uncheck` | Uncheck checkbox | `selector` |
+| `hover` | Hover over element | `selector` |
+| `wait` | Wait/delay | `duration` (ms) |
+| `wait_selector` | Wait for element | `selector`, `timeout` |
+| `wait_hidden` | Wait for element to disappear | `selector`, `timeout` |
+| `wait_navigation` | Wait for navigation | `timeout` |
+| `screenshot` | Take screenshot | `path` (optional) |
+| `evaluate` | Run JavaScript | `script` |
+| `assert_visible` | Assert element exists | `selector` |
+| `assert_text` | Assert element text | `selector`, `contains` |
+| `assert_url` | Assert current URL | `contains` |
+| `scroll` | Scroll page | `x`, `y` or `selector` |
+| `reload` | Reload page | - |
+
+### Selector Types
+
+Rod supports multiple selector formats:
+- CSS: `.class`, `#id`, `div[p]`
+- Attribute: `[abc-ref='btn-add']`, `[abc-ref^='entity-']` (starts-with)
+- XPath: `//button[@abc-ref='btn-add']`
+- Text: `text=Submit`, `text*=Add`
+
+---
+
+## 3. Go Dependencies
+
+### Required Packages
+
+```go
+// go.mod
+module testframework
+
+go 1.21
+
+require (
+    // Rod - Main browser automation library
+    github.com/go-rod/rod v0.114.0
+    
+    // Rod auxiliary packages
+    github.com/go-rod/rod/lib/launcher v0.114.0
+    
+    // YAML parsing
+    gopkg.in/yaml.v3 v3.0.1
+    
+    // HTTP client (for API testing if needed)
+    github.com/go-resty/resty/v2 v2.7.0
+    
+    // Testing framework
+    github.com/stretchr/testify v1.8.4
+    
+    // Logging
+    github.com/sirupsen/logrus v1.9.3
+    
+    // Environment variables
+    github.com/joho/godotenv v1.5.1
+    
+    // Time utilities
+    github.com/relvacode/iso8601 v1.3.0
+)
+```
+
+### Package Purposes
+
+| Package | Purpose |
+|---------|---------|
+| `go-rod/rod` | Core browser automation |
+| `go-rod/rod/lib/launcher` | Browser launch management |
+| `gopkg.in/yaml.v3` | Parse YAML test configs |
+| `resty/v2` | HTTP API testing |
+| `stretchr/testify` | Assertions and test helpers |
+| `sirupsen/logrus` | Structured logging |
+| `joho/godotenv` | Load .env files |
+| `iso8601` | Time parsing |
+
+---
+
+## 4. Test Runner Architecture
+
+### Recommended File Structure
+
+```
+project/
+├── go.mod
+├── go.sum
+├── main.go                 # Entry point
+├── runner/
+│   ├── runner.go           # Main test runner
+│   ├── config.go           # YAML config parsing
+│   ├── executor.go         # Step execution logic
+│   ├── actions.go          # Action implementations
+│   └── assertions.go       # Assertion helpers
+├── tests/                  # YAML test files
+│   ├── smoke.yaml
+│   ├── login.yaml
+│   └── full_suite.yaml
+├── reports/                # Test outputs
+│   └── screenshots/
+└── .env                    # Environment variables
+```
+
+### Main Runner Logic (Pseudo-code)
+
+```go
+// main.go
+func main() {
+    // Parse flags: -f test.yaml, -s stage1,stage2
+    configFile := flag.String("f", "tests/default.yaml", "Test config file")
+    stages := flag.String("s", "all", "Stages to run (comma-separated)")
+    headless := flag.Bool("headless", true, "Run in headless mode")
+    
+    // Load config
+    config, err := LoadConfig(*configFile)
+    
+    // Determine stages to run
+    stagesToRun := determineStages(config, *stages)
+    
+    // Initialize browser
+    browser := rod.New().MustConnect()
+    defer browser.Close()
+    
+    // Run each stage
+    for _, stageName := range stagesToRun {
+        stage := config.Stages[stageName]
+        err := executeStage(browser, config, stage)
+        if err != nil {
+            log.Fatalf("Stage %s failed: %v", stageName, err)
+        }
+    }
+}
+```
+
+---
+
+## 5. Command-Line Interface
+
+### Recommended CLI Options
+
+```bash
+# Run all stages from a config file
+go run . -f tests/smoke.yaml
+
+# Run specific stages
+go run . -f tests/full_suite.yaml -s login,add_entity
+
+# Run with visible browser (debugging)
+go run . -f tests/smoke.yaml -headless=false
+
+# Run multiple files
+go run . -f tests/login.yaml -f tests/entity.yaml
+
+# Generate report
+go run . -f tests/smoke.yaml -report
+
+# List available stages in config
+go run . -f tests/smoke.yaml -list
+```
+
+---
+
+## 6. Advanced Features
+
+### Stage Dependencies
+```yaml
+stages:
+  login:
+    # ... login steps
+  
+  data_setup:
+    requires: [login]  # Run login first
+    # ... setup steps
+
+  main_test:
+    requires: [login, data_setup]
+    # ... main test steps
+```
+
+### Conditional Steps
+```yaml
+steps:
+  - action: click
+    selector: "[abc-ref='btn-advanced']"
+    if_env: ADVANCED_MODE=true  # Only run if env var set
+  
+  - action: input
+    selector: "[abc-ref='field-token']"
+    unless_env: SKIP_TOKEN=1    # Skip if env var NOT set
+```
+
+### Data-Driven Testing
+```yaml
+stages:
+  create_entity:
+    steps:
+      - action: input
+        selector: "[abc-ref='field-name']"
+        value: "${TEST_DATA.name}"  # Variable substitution
+      
+      - action: input  
+        selector: "[abc-ref='field-email']"
+        value: "${TEST_DATA.email}"
+
+# With test data file (test-data.yaml)
+data:
+  - name: "John"
+    email: "john@example.com"
+  - name: "Jane"
+    email: "jane@example.com"
+```
+
+### Loops/Iteration
+```yaml
+stages:
+  delete_all:
+    repeat_for: "${entities}"  # Iterate over list
+    steps:
+      - action: click
+        selector: "[abc-ref='btn-delete-${item}']"
+```
+
+---
+
+## 7. Implementation Priority
+
+### Phase 1 - MVP
+- [ ] Basic YAML config parsing
+- [ ] Navigate, click, input actions
+- [ ] Stage execution
+- [ ] Headless browser
+- [ ] Screenshot on failure
+
+### Phase 2 - Core Features
+- [ ] Multiple config files
+- [ ] Stage selection via CLI
+- [ ] Wait/wait_selector actions
+- [ ] Basic assertions
+- [ ] Logging
+
+### Phase 3 - Enhanced
+- [ ] Environment variable substitution
+- [ ] Conditional steps
+- [ ] Data-driven testing
+- [ ] HTML/XML reports
+- [ ] Video recording
+
+### Phase 4 - Polish
+- [ ] Stage dependencies
+- [ ] Parallel execution (multiple browsers)
+- [ ] CI/CD integration
+- [ ] Test data management
+- [ ] Retry logic
+
+---
+
+## 8. go.mod Content (Ready to Use)
+
+```go
+module github.com/user/testframework
+
+go 1.21
+
+require (
+	github.com/go-rod/rod v0.114.0
+	github.com/go-rod/rod/lib/launcher v0.114.0
+	github.com/joho/godotenv v1.5.1
+	github.com/relvacode/iso8601 v1.3.0
+	github.com/sirupsen/logrus v1.9.3
+	github.com/stretchr/testify v1.8.4
+	gopkg.in/yaml.v3 v3.0.1
+)
+```
+
+---
+
+## 9. Example: Complete Test Suite
+
+### tests/e2e.yaml
+```yaml
+version: "1.0"
+
+settings:
+  base_url: "http://localhost:8080"
+  headless: true
+  timeout: 30000
+
+stages:
+  login:
+    steps:
+      - action: navigate
+        url: "/login"
+      
+      - action: input
+        selector: "[abc-ref='field-username']"
+        value: "admin"
+        clear_first: true
+      
+      - action: input
+        selector: "[abc-ref='field-password']"
+        value: "admin123"
+        clear_first: true
+      
+      - action: click
+        selector: "[abc-ref='btn-login']"
+        wait: 1000
+      
+      - action: assert_url
+        contains: "/dashboard"
+
+  add_do_something:
+    requires: [login]
+    steps:
+      - action: navigate
+        url: "/entities"
+      
+      - action: click
+        selector: "[abc-ref='btn-add-do-something']"
+        wait: 500
+      
+      - action: input
+        selector: "[abc-ref='field-item-name']"
+        value: "chicken"
+        clear_first: true
+      
+      - action: click
+        selector: "[abc-ref='btn-save']"
+        wait: 1000
+      
+      - action: assert_visible
+        selector: "[abc-ref^='entity-']"
+
+  verify_dynamic_cards:
+    steps:
+      - action: wait_selector
+        selector: "[abc-ref^='entity-']"
+        timeout: 5000
+      
+      - action: assert_visible
+        selector: ".entity-card"
+
+execution:
+  run_stages:
+    - login
+    - add_do_something
+    - verify_dynamic_cards
+```
+
+---
+
+## Summary
+
+This plan provides:
+1. **YAML format** - Human-readable, editable test definitions
+2. **Stage-based** - Modular, reusable test stages
+3. **Flexible execution** - Run all or selected stages
+4. **Multiple files** - Organize tests by feature/area
+5. **Rod integration** - Full access to Rod's capabilities
+6. **Extensible** - Easy to add new action types
+
+The go.mod file can be created once the implementation begins.

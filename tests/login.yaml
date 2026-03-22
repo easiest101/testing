@@ -1,0 +1,78 @@
+version: "1.0"
+
+settings:
+  base_url: "http://localhost:5173"
+  headless: false
+  timeout: 30000
+  keep_open_seconds: 1
+  screenshot_on_fail: true
+  viewport:
+    width: 1920
+    height: 1080
+
+stages:
+  login:
+    description: "User login flow"
+    steps:
+      - action: navigate
+        url: "/login"
+      
+      - action: input
+        selector: "[off-ref='input-email']"
+        value: "admin@offhire.co.uk"
+        wait_before: 500
+      
+      - action: input
+        selector: "[off-ref='input-password']"
+        value: "$123Cool"
+        wait_before: 500
+      
+      - action: click
+        selector: "[off-ref='btn-sign-in']"
+        wait_after: 500
+        take_screenshot: true
+      
+      - action: assert_url
+        path: "/"
+        wait_before: 500
+        take_screenshot: true
+
+  add_timesheet:
+    description: "Click timesheet button and add work time"
+    steps:
+      - action: click
+        selector: "a[href='/timesheets']"
+        wait_after: 1000
+        take_screenshot: true
+      
+      - action: assert_url
+        contains: "/timesheets"
+      
+      - action: input
+        selector: "[off-ref='input-start-time']"
+        value: "08:00"
+        wait_before: 100
+      
+      - action: input
+        selector: "[off-ref='input-end-time']"
+        value: "16:00"
+        wait_before: 100
+      
+      - action: input
+        selector: "[off-ref='input-notes']"
+        value: "Test work day"
+        wait_before: 100
+        take_screenshot: true
+      
+      - action: click
+        selector: "[off-ref='btn-add-time']"
+        wait_after: 1000
+      
+      - action: assert_visible
+        selector: "[off-ref='row-time-Test work day']"
+
+
+execution:
+  run_stages:
+    - login
+    - add_timesheet
