@@ -2,17 +2,35 @@ package runner
 
 import (
 	"fmt"
+	"math/rand"
 	"os"
+	"strings"
+	"time"
 
 	"gopkg.in/yaml.v3"
 )
 
+// Character set for random string generation
+const charset = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+
+var seededRand = rand.New(rand.NewSource(time.Now().UnixNano()))
+
+// generateRandomString creates a random alphanumeric string of given length
+func generateRandomString(length int) string {
+	b := make([]byte, length)
+	for i := range b {
+		b[i] = charset[seededRand.Intn(len(charset))]
+	}
+	return string(b)
+}
+
 // Config represents the test configuration from YAML
 type Config struct {
-	Version   string           `yaml:"version"`
-	Settings  Settings         `yaml:"settings"`
-	Stages    map[string]Stage `yaml:"stages"`
-	Execution Execution        `yaml:"execution"`
+	Version        string              `yaml:"version"`
+	Settings       Settings            `yaml:"settings"`
+	Stages         map[string]Stage    `yaml:"stages"`
+	Execution      Execution           `yaml:"execution"`
+	StageVariables map[string]Variable `yaml:"stage_variables"`
 }
 
 // Settings contains global test settings
@@ -35,10 +53,18 @@ type Viewport struct {
 
 // Stage represents a named group of test steps
 type Stage struct {
-	Description string   `yaml:"description"`
-	Ignore      bool     `yaml:"ignore"`
-	Requires    []string `yaml:"requires"`
-	Steps       []Step   `yaml:"steps"`
+	Description    string              `yaml:"description"`
+	Ignore         bool                `yaml:"ignore"`
+	Requires       []string            `yaml:"requires"`
+	Steps          []Step              `yaml:"steps"`
+	StageVariables map[string]Variable `yaml:"stage_variables"`
+}
+
+// Variable defines a stage variable with type and configuration
+type Variable struct {
+	Type   string `yaml:"type"`   // "static" or "auto"
+	Value  string `yaml:"value"`  // for static type
+	Length int    `yaml:"length"` // for auto type (default 8)
 }
 
 // Step represents a single action in a stage
@@ -120,4 +146,29 @@ func (c *Config) GetStagesToRun() []string {
 	}
 
 	return c.Execution.RunStages
+}
+
+// ResolveVariable generates a value based on variable type
+func ResolveVariable(variable Variable) string {
+	if variable.Type == "static" {
+		return variable.Value
+	}
+
+	// Default to auto-generate
+	length := variable.Length
+	if length == 0 {
+		length = 8
+	}
+
+	return generateRandomString(length)
+}
+
+// ResolveVariables replaces ${varname} placeholders in a string with values from variables map
+func ResolveVariables(input string, variables map[string]string) string {
+	result := input
+	for name, value := range variables {
+		placeholder := "${" + name + "}"
+		result = strings.ReplaceAll(result, placeholder, value)
+	}
+	return result
 }

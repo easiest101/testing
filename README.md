@@ -148,6 +148,84 @@ stages:
 
 Stages run sequentially in a single browser session, so login state persists across stages.
 
+## Variables
+
+Variables allow you to generate dynamic data and reuse it across stages. Define them at the root level of your YAML file.
+
+### Variable Types
+
+- **`auto`** - Generates a random alphanumeric string (default 8 characters)
+- **`static`** - Uses a fixed value you provide
+
+### Defining Variables
+
+```yaml
+version: "1.0"
+settings:
+  base_url: "http://localhost:3000"
+
+# Global variables - available to ALL stages
+stage_variables:
+  notes:
+    type: auto
+    length: 10
+  reference:
+    type: static
+    value: "My-Fixed-Value"
+  ticket_id:
+    type: auto
+    length: 6
+
+stages:
+  login:
+    steps:
+      - action: navigate
+        url: "/login"
+      - action: input
+        selector: "[off-ref='field-username']"
+        value: "admin"
+      - action: input
+        selector: "[off-ref='field-password']"
+        value: "secret"
+      - action: click
+        selector: "[off-ref='btn-submit']"
+
+  add_timesheet:
+    steps:
+      - action: navigate
+        url: "/timesheet/new"
+      - action: input
+        selector: "[off-ref='input-notes']"
+        value: "${notes}"  # Replaces with generated value like "aB3xK9mNp"
+      - action: input
+        selector: "[off-ref='input-ref']"
+        value: "${reference}"  # Replaces with "My-Fixed-Value"
+      - action: assert_exists
+        selector: "[off-ref='row-${ticket_id}']"  # Can use in selectors too!
+```
+
+### Variable Usage in Steps
+
+Use `${variable_name}` syntax in any step field:
+
+| Field | Example | Description |
+|-------|---------|-------------|
+| `value` | `"${notes}"` | Input dynamic values |
+| `selector` | `"[data-id='${id}']"` | Build dynamic selectors |
+| `url` | `"/entity/${entity_id}"` | Dynamic navigation |
+
+### How Variables Work
+
+1. Variables are initialized **once** at the start of the test run
+2. All stages share the same variable values
+3. Logs show initialized variables:
+   ```
+   📝 Initializing global variables:
+     ${notes} = aB3xK9mNp
+     ${reference} = My-Fixed-Value
+     ${ticket_id} = xy7Zq2
+   ```
+
 ## Output Files
 
 Log files are saved to the `completed/` directory:

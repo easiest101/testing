@@ -10,6 +10,18 @@ settings:
     width: 1920
     height: 1080
 
+# Global variables - available to ALL stages
+stage_variables:
+  notes:
+    type: auto
+    length: 10
+  date1:
+    type: static
+    value: "2026-03-21"
+  date2:
+    type: static
+    value: "2026-03-20"
+
 stages:
   login:
     description: "User login flow"
@@ -49,6 +61,11 @@ stages:
         contains: "/timesheets"
       
       - action: input
+        selector: "[off-ref='input-date']"
+        value: "${date1}"
+        wait_before: 100
+      
+      - action: input
         selector: "[off-ref='input-start-time']"
         value: "08:00"
         wait_before: 100
@@ -60,7 +77,7 @@ stages:
       
       - action: input
         selector: "[off-ref='input-notes']"
-        value: "Test work day"
+        value: "${notes}"
         wait_before: 100
         take_screenshot: true
       
@@ -68,8 +85,134 @@ stages:
         selector: "[off-ref='btn-add-time']"
         wait_after: 1000
       
-      - action: assert_visible
-        selector: "[off-ref='row-time-Test work day']"
+      - action: assert_exists
+        selector: "[off-ref='row-time-${notes}']"
+
+  add_duplicate_timesheet:
+    description: "Try to add exact duplicate timesheet - should show error"
+    steps:
+      - action: click
+        selector: "a[href='/timesheets']"
+        wait_after: 1000
+      
+      - action: assert_url
+        contains: "/timesheets"
+      
+      - action: input
+        selector: "[off-ref='input-date']"
+        value: "${date2}"
+        wait_before: 100
+      
+      # Add first timesheet
+      - action: input
+        selector: "[off-ref='input-start-time']"
+        value: "08:00"
+        wait_before: 100
+      
+      - action: input
+        selector: "[off-ref='input-end-time']"
+        value: "16:00"
+        wait_before: 100
+      
+      - action: input
+        selector: "[off-ref='input-notes']"
+        value: "duplicate test"
+        wait_before: 100
+      
+      - action: click
+        selector: "[off-ref='btn-add-time']"
+        wait_after: 1000
+      
+      - action: assert_exists
+        selector: "[off-ref='row-time-duplicate test']"
+      
+      # Try to add exact duplicate
+      - action: input
+        selector: "[off-ref='input-start-time']"
+        value: "08:00"
+        wait_before: 100
+      
+      - action: input
+        selector: "[off-ref='input-end-time']"
+        value: "16:00"
+        wait_before: 100
+      
+      - action: input
+        selector: "[off-ref='input-notes']"
+        value: "duplicate test"
+        wait_before: 100
+      
+      - action: click
+        selector: "[off-ref='btn-add-time']"
+        wait_after: 1000
+      
+      # Should show error alert
+      - action: assert_exists
+        selector: "[off-ref='alert-duplicate-error']"
+        take_screenshot: true
+
+  add_overlapping_timesheet:
+    description: "Try to add overlapping timesheet - should show error"
+    steps:
+      - action: click
+        selector: "a[href='/timesheets']"
+        wait_after: 1000
+      
+      - action: assert_url
+        contains: "/timesheets"
+      
+      - action: input
+        selector: "[off-ref='input-date']"
+        value: "${date2}"
+        wait_before: 100
+      
+      # Add first timesheet 8am-4pm
+      - action: input
+        selector: "[off-ref='input-start-time']"
+        value: "08:00"
+        wait_before: 100
+      
+      - action: input
+        selector: "[off-ref='input-end-time']"
+        value: "16:00"
+        wait_before: 100
+      
+      - action: input
+        selector: "[off-ref='input-notes']"
+        value: "overlap test"
+        wait_before: 100
+      
+      - action: click
+        selector: "[off-ref='btn-add-time']"
+        wait_after: 1000
+      
+      - action: assert_exists
+        selector: "[off-ref='row-time-overlap test']"
+        take_screenshot: true
+      
+      # Try to add overlapping timesheet 10am-6pm (overlaps with 8am-4pm)
+      - action: input
+        selector: "[off-ref='input-start-time']"
+        value: "10:00"
+        wait_before: 100
+      
+      - action: input
+        selector: "[off-ref='input-end-time']"
+        value: "18:00"
+        wait_before: 100
+      
+      - action: input
+        selector: "[off-ref='input-notes']"
+        value: "overlap test 2"
+        wait_before: 100
+      
+      - action: click
+        selector: "[off-ref='btn-add-time']"
+        wait_after: 1000
+      
+      # Should show error alert
+      - action: assert_exists
+        selector: "[off-ref='alert-duplicate-error']"
 
 
 execution:

@@ -76,6 +76,17 @@ func NewExecutor(config *Config, browser *rod.Browser, page *rod.Page, logger *L
 func (e *Executor) Run(stageNames []string) error {
 	executor := NewActionExecutor(e.page, e.config.Settings.BaseURL)
 
+	// Initialize global variables once at the start
+	stageVariables := make(map[string]string)
+	if e.config.StageVariables != nil {
+		e.logger.Log("📝 Initializing global variables:")
+		for varName, variable := range e.config.StageVariables {
+			stageVariables[varName] = ResolveVariable(variable)
+			e.logger.Log("  ${%s} = %s", varName, stageVariables[varName])
+		}
+	}
+	executor.SetVariables(stageVariables)
+
 	totalStages := len(stageNames)
 	totalDuration := time.Duration(0)
 	allPassed := true

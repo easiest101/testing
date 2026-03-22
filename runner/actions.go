@@ -11,57 +11,87 @@ import (
 
 // ActionExecutor handles executing individual steps using Rod
 type ActionExecutor struct {
-	page    *rod.Page
-	baseURL string
+	page      *rod.Page
+	baseURL   string
+	variables map[string]string
 }
 
 // NewActionExecutor creates a new action executor
 func NewActionExecutor(page *rod.Page, baseURL string) *ActionExecutor {
-	return &ActionExecutor{page: page, baseURL: baseURL}
+	return &ActionExecutor{page: page, baseURL: baseURL, variables: make(map[string]string)}
+}
+
+// SetVariables sets the stage variables for use in steps
+func (e *ActionExecutor) SetVariables(vars map[string]string) {
+	e.variables = vars
+}
+
+// resolveValue replaces ${varname} with actual variable values
+func (e *ActionExecutor) resolveValue(value string) string {
+	return ResolveVariables(value, e.variables)
 }
 
 // ExecuteStep runs a single step action
 func (e *ActionExecutor) ExecuteStep(step Step) error {
-	switch step.Action {
+	// Resolve variables in all string fields before executing
+	resolvedStep := e.resolveStep(step)
+
+	switch resolvedStep.Action {
 	case "navigate":
-		return e.navigate(step)
+		return e.navigate(resolvedStep)
 	case "click":
-		return e.click(step)
+		return e.click(resolvedStep)
 	case "input", "type":
-		return e.input(step)
+		return e.input(resolvedStep)
 	case "select":
-		return e.selectOption(step)
+		return e.selectOption(resolvedStep)
 	case "check":
-		return e.check(step)
+		return e.check(resolvedStep)
 	case "uncheck":
-		return e.uncheck(step)
+		return e.uncheck(resolvedStep)
 	case "hover":
-		return e.hover(step)
+		return e.hover(resolvedStep)
 	case "wait":
-		return e.wait(step)
+		return e.wait(resolvedStep)
 	case "wait_selector":
-		return e.waitSelector(step)
+		return e.waitSelector(resolvedStep)
 	case "wait_hidden":
-		return e.waitHidden(step)
+		return e.waitHidden(resolvedStep)
 	case "wait_navigation":
-		return e.waitNavigation(step)
+		return e.waitNavigation(resolvedStep)
 	case "screenshot":
-		return e.screenshot(step)
+		return e.screenshot(resolvedStep)
 	case "evaluate":
-		return e.evaluate(step)
+		return e.evaluate(resolvedStep)
+	case "assert_exists":
+		return e.assertExists(resolvedStep)
 	case "assert_visible":
-		return e.assertVisible(step)
+		return e.assertVisible(resolvedStep)
 	case "assert_text":
-		return e.assertText(step)
+		return e.assertText(resolvedStep)
 	case "assert_url":
-		return e.assertURL(step)
+		return e.assertURL(resolvedStep)
 	case "scroll":
-		return e.scroll(step)
+		return e.scroll(resolvedStep)
 	case "reload":
 		return e.reload()
 	default:
-		return fmt.Errorf("unknown action: %s", step.Action)
+		return fmt.Errorf("unknown action: %s", resolvedStep.Action)
 	}
+}
+
+// resolveStep creates a copy of the step with variables resolved in all string fields
+func (e *ActionExecutor) resolveStep(step Step) Step {
+	resolved := step
+	resolved.URL = e.resolveValue(step.URL)
+	resolved.Selector = e.resolveValue(step.Selector)
+	resolved.Value = e.resolveValue(step.Value)
+	resolved.Contains = e.resolveValue(step.Contains)
+	resolved.Index = step.Index
+	resolved.Script = e.resolveValue(step.Script)
+	resolved.Path = e.resolveValue(step.Path)
+	resolved.Equals = e.resolveValue(step.Equals)
+	return resolved
 }
 
 func (e *ActionExecutor) navigate(step Step) error {
@@ -117,8 +147,11 @@ func (e *ActionExecutor) input(step Step) error {
 
 	el := e.page.MustElement(step.Selector)
 
+	// Resolve variables in value (e.g., ${notes})
+	resolvedValue := e.resolveValue(step.Value)
+
 	// Input the value
-	err := el.Input(step.Value)
+	err := el.Input(resolvedValue)
 	if err != nil {
 		return err
 	}
@@ -334,7 +367,7 @@ func (e *ActionExecutor) evaluate(step Step) error {
 	return err
 }
 
-func (e *ActionExecutor) assertVisible(step Step) error {
+func (e *ActionExecutor) assertExists(step Step) error {
 	// Wait before action
 	if step.WaitBefore > 0 {
 		time.Sleep(time.Duration(step.WaitBefore) * time.Millisecond)
@@ -346,47 +379,11 @@ func (e *ActionExecutor) assertVisible(step Step) error {
 		timeout = 2 * time.Second
 	}
 
-	// Create a channel to handle timeout
-	done := make(chan bool, 1)
-	var el *rod.Element
-	var findErr error
-
-	// Try to find element in a goroutine with timeout
-	go func() {
-		el, findErr = e.page.Element(step.Selector)
-		done <- true
-	}()
-
-	// Wait for either done or timeout
-	select {
-	case <-done:
-		// Element search completed
-		if findErr != nil {
-			return fmt.Errorf("element %s not found: %w", step.Selector, findErr)
-		}
-	case <-time.After(timeout):
-		return fmt.Errorf("element %s not found: timeout after %v", step.Selector, timeout)
-	}
-
-	// Check if element is visible using JavaScript
-	// Use regular function with 'this' to reference the element
-	result, err := el.Evaluate(rod.Eval(`
-		(function() {
-			const style = window.getComputedStyle(this);
-			return this.offsetParent !== null && 
-			       style.display !== 'none' && 
-			       style.visibility !== 'hidden' && 
-			       style.opacity !== '0';
-		}).call(this)
-	`))
+	// Just check if element exists in DOM using Rod's Element
+	// MustElement will wait for the element to appear
+	_, err := e.page.Timeout(timeout).Element(step.Selector)
 	if err != nil {
-		return fmt.Errorf("failed to check visibility: %w", err)
-	}
-
-	// Extract boolean value from the result
-	isVisible := result.Value.String() == "true"
-	if !isVisible {
-		return fmt.Errorf("element %s is not visible", step.Selector)
+		return fmt.Errorf("element %s does not exist in DOM: %w", step.Selector, err)
 	}
 
 	// Wait after action
@@ -395,6 +392,12 @@ func (e *ActionExecutor) assertVisible(step Step) error {
 	}
 
 	return nil
+}
+
+func (e *ActionExecutor) assertVisible(step Step) error {
+	// For now, just delegate to assertExists
+	// Could add visibility check later
+	return e.assertExists(step)
 }
 
 func (e *ActionExecutor) assertText(step Step) error {

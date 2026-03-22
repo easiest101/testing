@@ -1,0 +1,6 @@
+package build is not in std (/opt/homebrew/Cellar/go/1.23.3/libexec/src/build)
+malformed import path "-o": leading dash
+package build is not in std (/opt/homebrew/Cellar/go/1.23.3/libexec/src/build)
+malformed import path "-o": leading dash
+package testrunner is not in std (/opt/homebrew/Cellar/go/1.23.3/libexec/src/testrunner)
+package testrunner is not in std (/opt/homebrew/Cellar/go/1.23.3/libexec/src/testrunner)
